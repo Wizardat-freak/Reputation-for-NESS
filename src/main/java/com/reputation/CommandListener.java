@@ -77,7 +77,8 @@ public class CommandListener extends ListenerAdapter {
             Commands.slash("resetrep", "Сбросить репутацию пользователя до 10000")
                 .addOption(OptionType.USER, "user", "Кому сбросить репутацию", true),
 
-            Commands.slash("setstatus", "Установить статус бота")
+            Commands.slash("setstatus", "Установить статус (звание) пользователю")
+                .addOption(OptionType.USER, "user", "Кому установить статус", true)
                 .addOption(OptionType.STRING, "description", "Текст статуса", true),
 
             Commands.slash("setchannel", "Назначить текущий канал для отображения репутации")
@@ -192,25 +193,26 @@ public class CommandListener extends ListenerAdapter {
                 : event.getUser();
         String guildId = event.getGuild().getId();
         int score = repManager.getReputation(guildId, target.getId());
+        String customStatus = database.getUserStatus(guildId, target.getId());
 
         // Цвет и статус по уровню
         Color color;
-        String status;
+        String tierStatus;
         if (score >= 8000) {
             color = new Color(0x57F287);
-            status = "🌟 Легенда";
+            tierStatus = "🌟 Легенда";
         } else if (score >= 6000) {
             color = new Color(0x5865F2);
-            status = "⭐ Уважаемый";
+            tierStatus = "⭐ Уважаемый";
         } else if (score >= 4000) {
             color = new Color(0xFEE75C);
-            status = "👤 Обычный";
+            tierStatus = "👤 Обычный";
         } else if (score >= 2000) {
             color = new Color(0xE67E22);
-            status = "⚠️ Сомнительный";
+            tierStatus = "⚠️ Сомнительный";
         } else {
             color = new Color(0xED4245);
-            status = "🚫 Неблагонадёжный";
+            tierStatus = "🚫 Неблагонадёжный";
         }
 
         EmbedBuilder embed = new EmbedBuilder()
@@ -218,9 +220,14 @@ public class CommandListener extends ListenerAdapter {
                 .setTitle("Репутация — " + target.getEffectiveName())
                 .setThumbnail(target.getEffectiveAvatarUrl())
                 .addField("📊 Репутация", "**" + score + "** / 10000", true)
-                .addField("🏷️ Статус", status, true)
-                .setFooter("ID: " + target.getId())
-                .setTimestamp(Instant.now());
+                .addField("🏷️ Уровень", tierStatus, true);
+
+        if (customStatus != null) {
+            embed.addField("📛 Статус", "**" + customStatus + "**", false);
+        }
+
+        embed.setFooter("ID: " + target.getId())
+             .setTimestamp(Instant.now());
 
         event.replyEmbeds(embed.build()).queue();
     }
@@ -248,19 +255,26 @@ public class CommandListener extends ListenerAdapter {
     }
 
     /**
-     * /setstatus description — установить статус бота.
+     * /setstatus user description — установить статус (звание) пользователю.
      */
     private void handleSetStatus(SlashCommandInteractionEvent event) {
+        User target = event.getOption("user", OptionMapping::getAsUser);
         String description = event.getOption("description", OptionMapping::getAsString);
-        statusManager.setStatus(description);
+        String guildId = event.getGuild().getId();
+
+        database.setUserStatus(guildId, target.getId(), description);
 
         EmbedBuilder embed = new EmbedBuilder()
                 .setColor(new Color(0x5865F2))
-                .setTitle("✅ Статус обновлён")
-                .addField("📝 Новый статус", description, false)
+                .setTitle("📛 Статус установлен")
+                .setThumbnail(target.getEffectiveAvatarUrl())
+                .addField("👤 Кому", target.getAsMention(), true)
+                .addField("📛 Статус", "**" + description + "**", true)
+                .addField("✍️ Кем", event.getUser().getAsMention(), true)
                 .setTimestamp(Instant.now());
 
-        event.replyEmbeds(embed.build()).setEphemeral(true).queue();
+        event.replyEmbeds(embed.build()).queue();
+        repManager.updateReputationChannel(guildId);
     }
 
     /**

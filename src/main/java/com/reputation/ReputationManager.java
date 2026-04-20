@@ -165,7 +165,11 @@ public class ReputationManager {
                 String prefix = i < 3 ? medals[i] : "**" + (i + 1) + ".**";
                 description.append(prefix)
                         .append(" <@").append(entry.userId()).append("> — **")
-                        .append(entry.score()).append("** очков\n");
+                        .append(entry.score()).append("**");
+                if (entry.status() != null) {
+                    description.append(" | ").append(entry.status());
+                }
+                description.append("\n");
             }
         }
 

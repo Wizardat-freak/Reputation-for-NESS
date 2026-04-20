@@ -2,18 +2,22 @@ package com.reputation;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Activity;
+import okhttp3.*;
+
+import java.io.IOException;
 
 /**
- * Менеджер статуса бота.
+ * Менеджер статуса и описания бота.
  * <p>
- * Класс принимает текстовое описание и устанавливает его
- * в качестве статуса (Activity) Discord-бота.
+ * Класс принимает текстовое описание и записывает его
+ * в профиль бота (раздел «О себе» / Description).
+ * Использует Discord REST API ({@code PATCH /applications/@me}).
  * </p>
  *
  * <h3>Пример использования:</h3>
  * <pre>{@code
  * StatusManager manager = new StatusManager(jda);
- * manager.setStatus("Слежу за репутацией");
+ * manager.setDescription("Слежу за репутацией на сервере");
  * }</pre>
  *
  * @author Reputation Bot
@@ -22,54 +26,97 @@ import net.dv8tion.jda.api.entities.Activity;
 public class StatusManager {
 
     private final JDA jda;
+    private final OkHttpClient httpClient;
 
     /**
      * Создаёт менеджер статуса.
      *
-     * @param jda JDA-клиент для управления присутствием
+     * @param jda JDA-клиент для управления присутствием и получения токена
      */
     public StatusManager(JDA jda) {
         this.jda = jda;
+        this.httpClient = new OkHttpClient();
     }
 
     /**
-     * Устанавливает статус бота с указанным описанием.
+     * Устанавливает описание профиля бота (раздел «О себе»).
      * <p>
-     * Статус отображается как «Смотрит: {description}» в Discord.
+     * Отправляет PATCH-запрос к Discord API для обновления
+     * поля {@code description} приложения.
      * </p>
      *
-     * @param description текст статуса для отображения
+     * @param description текст описания для профиля бота
+     * @param callback    обратный вызов с результатом (true — успех, false — ошибка)
      */
-    public void setStatus(String description) {
-        if (description == null || description.isBlank()) {
+    public void setDescription(String description, DescriptionCallback callback) {
+        // Экранируем спецсимволы для JSON
+        String escaped = description
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n");
+
+        String json = "{\"description\":\"" + escaped + "\"}";
+
+        RequestBody body = RequestBody.create(json, MediaType.parse("application/json"));
+
+        Request request = new Request.Builder()
+                .url("https://discord.com/api/v10/applications/@me")
+                .patch(body)
+                .addHeader("Authorization", jda.getToken())
+                .build();
+
+        httpClient.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
+                System.err.println("[✗] Ошибка установки описания: " + e.getMessage());
+                if (callback != null) callback.onResult(false);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) {
+                boolean success = response.isSuccessful();
+                if (!success) {
+                    try {
+                        System.err.println("[✗] Discord API вернул " + response.code()
+                                + ": " + response.body().string());
+                    } catch (IOException ignored) {}
+                }
+                response.close();
+                if (callback != null) callback.onResult(success);
+            }
+        });
+    }
+
+    /**
+     * Устанавливает статус активности бота (видимый в списке участников).
+     *
+     * @param text текст статуса
+     */
+    public void setActivity(String text) {
+        if (text == null || text.isBlank()) {
             jda.getPresence().setActivity(null);
         } else {
-            jda.getPresence().setActivity(Activity.customStatus(description));
+            jda.getPresence().setActivity(Activity.customStatus(text));
         }
     }
 
     /**
-     * Устанавливает статус бота типа "Playing" (Играет в...).
-     *
-     * @param description текст
+     * Убирает статус активности бота.
      */
-    public void setPlayingStatus(String description) {
-        jda.getPresence().setActivity(Activity.playing(description));
-    }
-
-    /**
-     * Устанавливает статус бота типа "Watching" (Смотрит...).
-     *
-     * @param description текст
-     */
-    public void setWatchingStatus(String description) {
-        jda.getPresence().setActivity(Activity.watching(description));
-    }
-
-    /**
-     * Убирает статус бота.
-     */
-    public void clearStatus() {
+    public void clearActivity() {
         jda.getPresence().setActivity(null);
+    }
+
+    /**
+     * Функциональный интерфейс для обратного вызова установки описания.
+     */
+    @FunctionalInterface
+    public interface DescriptionCallback {
+        /**
+         * Вызывается после завершения запроса.
+         *
+         * @param success true если описание успешно обновлено
+         */
+        void onResult(boolean success);
     }
 }

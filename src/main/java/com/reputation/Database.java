@@ -42,6 +42,7 @@ public class Database {
                     guild_id TEXT NOT NULL,
                     user_id  TEXT NOT NULL,
                     score    INTEGER NOT NULL DEFAULT 10000,
+                    status   TEXT,
                     PRIMARY KEY (guild_id, user_id)
                 )
             """);
@@ -165,12 +166,12 @@ public class Database {
     public synchronized List<ReputationEntry> getLeaderboard(String guildId, int limit) {
         List<ReputationEntry> result = new ArrayList<>();
         try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT user_id, score FROM reputation WHERE guild_id = ? ORDER BY score DESC LIMIT ?")) {
+                "SELECT user_id, score, status FROM reputation WHERE guild_id = ? ORDER BY score DESC LIMIT ?")) {
             ps.setString(1, guildId);
             ps.setInt(2, limit);
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
-                result.add(new ReputationEntry(rs.getString("user_id"), rs.getInt("score")));
+                result.add(new ReputationEntry(rs.getString("user_id"), rs.getInt("score"), rs.getString("status")));
             }
         } catch (SQLException e) {
             e.printStackTrace();
@@ -295,6 +296,54 @@ public class Database {
         return null;
     }
 
+    // ========================== USER STATUS ==========================
+
+    /**
+     * Установить пользовательский статус (звание) участника сервера.
+     *
+     * @param guildId ID сервера
+     * @param userId  ID пользователя
+     * @param status  текст статуса (например, "Помощник", "VIP")
+     */
+    public synchronized void setUserStatus(String guildId, String userId, String status) {
+        try (PreparedStatement ps = connection.prepareStatement("""
+                INSERT INTO reputation (guild_id, user_id, score, status)
+                VALUES (?, ?, 10000, ?)
+                ON CONFLICT(guild_id, user_id)
+                DO UPDATE SET status = ?
+            """)) {
+            ps.setString(1, guildId);
+            ps.setString(2, userId);
+            ps.setString(3, status);
+            ps.setString(4, status);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * Получить пользовательский статус участника.
+     *
+     * @param guildId ID сервера
+     * @param userId  ID пользователя
+     * @return статус или null если не задан
+     */
+    public synchronized String getUserStatus(String guildId, String userId) {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT status FROM reputation WHERE guild_id = ? AND user_id = ?")) {
+            ps.setString(1, guildId);
+            ps.setString(2, userId);
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return rs.getString("status");
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return null;
+    }
+
     // ========================== RECORD CLASSES ==========================
 
     /**
@@ -302,8 +351,9 @@ public class Database {
      *
      * @param userId ID пользователя
      * @param score  текущая репутация
+     * @param status пользовательский статус (может быть null)
      */
-    public record ReputationEntry(String userId, int score) {}
+    public record ReputationEntry(String userId, int score, String status) {}
 
     /**
      * Запись лога изменения репутации.

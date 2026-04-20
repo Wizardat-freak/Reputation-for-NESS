@@ -9,7 +9,10 @@ import java.awt.Color;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Менеджер репутации — бизнес-логика управления репутацией.
@@ -29,6 +32,7 @@ public class ReputationManager {
 
     private final Database database;
     private final JDA jda;
+    private final Set<String> lockingGuilds = Collections.synchronizedSet(new HashSet<>());
 
     private static final int DEFAULT_REPUTATION = 10000;
     private static final int MIN_REPUTATION = 0;
@@ -133,19 +137,38 @@ public class ReputationManager {
                 channel.editMessageEmbedsById(messageId, embed).queue(
                     success -> {},
                     error -> {
-                        // Сообщение удалено — создаём новое
-                        try {
-                            channel.sendMessageEmbeds(embed).queue(msg ->
-                                database.setLeaderboardMessageId(guildId, msg.getId())
-                            );
-                        } catch (Exception ignored) {}
+                        // Сообщение удалено или недоступно — пытаемся создать новое
+                        if (lockingGuilds.add(guildId)) {
+                            try {
+                                channel.sendMessageEmbeds(embed).queue(
+                                    msg -> {
+                                        database.setLeaderboardMessageId(guildId, msg.getId());
+                                        lockingGuilds.remove(guildId);
+                                    },
+                                    err -> lockingGuilds.remove(guildId)
+                                );
+                            } catch (Exception ignored) {
+                                lockingGuilds.remove(guildId);
+                            }
+                        }
                     }
                 );
             } else {
-                // Первое сообщение — создаём
-                channel.sendMessageEmbeds(embed).queue(msg ->
-                    database.setLeaderboardMessageId(guildId, msg.getId())
-                );
+                // Первое сообщение — создаём с блокировкой, чтобы не было дублей
+                if (lockingGuilds.add(guildId)) {
+                    try {
+                        channel.sendMessageEmbeds(embed).queue(
+                            msg -> {
+                                database.setLeaderboardMessageId(guildId, msg.getId());
+                                lockingGuilds.remove(guildId);
+                            },
+                            err -> lockingGuilds.remove(guildId)
+                        );
+                    } catch (Exception e) {
+                        lockingGuilds.remove(guildId);
+                        throw e; // Пробрасываем в общий catch
+                    }
+                }
             }
         } catch (Exception e) {
             System.err.println("[✗] Не удалось обновить канал репутации: " + e.getMessage());

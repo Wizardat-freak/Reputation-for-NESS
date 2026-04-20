@@ -223,9 +223,14 @@ public class Database {
      * @param channelId ID канала
      */
     public synchronized void setRepChannel(String guildId, String channelId) {
+        String oldChannelId = getRepChannelId(guildId);
+        if (channelId.equals(oldChannelId)) {
+            return; // Канал не изменился, не сбрасываем message_id
+        }
+
         try (PreparedStatement ps = connection.prepareStatement("""
-                INSERT INTO guild_config (guild_id, channel_id)
-                VALUES (?, ?)
+                INSERT INTO guild_config (guild_id, channel_id, message_id)
+                VALUES (?, ?, NULL)
                 ON CONFLICT(guild_id)
                 DO UPDATE SET channel_id = ?, message_id = NULL
             """)) {

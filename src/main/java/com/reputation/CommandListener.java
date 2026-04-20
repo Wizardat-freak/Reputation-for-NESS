@@ -61,14 +61,14 @@ public class CommandListener extends ListenerAdapter {
         jda.updateCommands().addCommands(
             Commands.slash("rep", "Добавить репутацию пользователю")
                 .addOption(OptionType.USER, "user", "Кому добавить репутацию", true)
-                .addOptions(new OptionData(OptionType.INTEGER, "amount", "Количество (1–10000)", true)
-                        .setMinValue(1).setMaxValue(10000))
+                .addOptions(new OptionData(OptionType.INTEGER, "amount", "Количество", true)
+                        .setMinValue(1))
                 .addOption(OptionType.STRING, "reason", "Причина изменения", false),
 
             Commands.slash("derep", "Снять репутацию у пользователя")
                 .addOption(OptionType.USER, "user", "У кого снять репутацию", true)
-                .addOptions(new OptionData(OptionType.INTEGER, "amount", "Количество (1–10000)", true)
-                        .setMinValue(1).setMaxValue(10000))
+                .addOptions(new OptionData(OptionType.INTEGER, "amount", "Количество", true)
+                        .setMinValue(1))
                 .addOption(OptionType.STRING, "reason", "Причина изменения", false),
 
             Commands.slash("reputation", "Посмотреть репутацию пользователя")
@@ -79,7 +79,8 @@ public class CommandListener extends ListenerAdapter {
 
             Commands.slash("setstatus", "Установить статус (звание) пользователю")
                 .addOption(OptionType.USER, "user", "Кому установить статус", true)
-                .addOption(OptionType.STRING, "description", "Текст статуса", true),
+                .addOptions(new OptionData(OptionType.STRING, "description", "Текст статуса (до 200 символов)", true)
+                        .setMaxLength(200)),
 
             Commands.slash("setchannel", "Назначить текущий канал для отображения репутации")
         ).queue(
@@ -134,6 +135,14 @@ public class CommandListener extends ListenerAdapter {
                 ? event.getOption("reason").getAsString() : null;
         String guildId = event.getGuild().getId();
 
+        // Проверка: репутация уже максимальная
+        int current = repManager.getReputation(guildId, target.getId());
+        if (current >= 10000) {
+            event.reply("⛔ **" + target.getEffectiveName() + "** — идеальный член партии! Репутация и так на максимуме. Повышать некуда.")
+                    .setEphemeral(true).queue();
+            return;
+        }
+
         int newScore = repManager.addReputation(guildId, target.getId(),
                 event.getUser().getId(), (int) amount, reason);
 
@@ -163,6 +172,14 @@ public class CommandListener extends ListenerAdapter {
         String reason = event.getOption("reason") != null
                 ? event.getOption("reason").getAsString() : null;
         String guildId = event.getGuild().getId();
+
+        // Проверка: репутация уже на нуле
+        int current = repManager.getReputation(guildId, target.getId());
+        if (current <= 0) {
+            event.reply("⛔ У этого отброса **" + target.getEffectiveName() + "** репутация и так на дне. Ниже падать некуда.")
+                    .setEphemeral(true).queue();
+            return;
+        }
 
         int newScore = repManager.removeReputation(guildId, target.getId(),
                 event.getUser().getId(), (int) amount, reason);

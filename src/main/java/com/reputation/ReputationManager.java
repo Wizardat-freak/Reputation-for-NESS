@@ -124,25 +124,31 @@ public class ReputationManager {
         TextChannel channel = jda.getTextChannelById(channelId);
         if (channel == null) return;
 
-        MessageEmbed embed = buildLeaderboardEmbed(guildId);
-        String messageId = database.getLeaderboardMessageId(guildId);
+        try {
+            MessageEmbed embed = buildLeaderboardEmbed(guildId);
+            String messageId = database.getLeaderboardMessageId(guildId);
 
-        if (messageId != null) {
-            // Пытаемся отредактировать существующее сообщение
-            channel.editMessageEmbedsById(messageId, embed).queue(
-                success -> {},
-                error -> {
-                    // Сообщение удалено — создаём новое
-                    channel.sendMessageEmbeds(embed).queue(msg ->
-                        database.setLeaderboardMessageId(guildId, msg.getId())
-                    );
-                }
-            );
-        } else {
-            // Первое сообщение — создаём
-            channel.sendMessageEmbeds(embed).queue(msg ->
-                database.setLeaderboardMessageId(guildId, msg.getId())
-            );
+            if (messageId != null) {
+                // Пытаемся отредактировать существующее сообщение
+                channel.editMessageEmbedsById(messageId, embed).queue(
+                    success -> {},
+                    error -> {
+                        // Сообщение удалено — создаём новое
+                        try {
+                            channel.sendMessageEmbeds(embed).queue(msg ->
+                                database.setLeaderboardMessageId(guildId, msg.getId())
+                            );
+                        } catch (Exception ignored) {}
+                    }
+                );
+            } else {
+                // Первое сообщение — создаём
+                channel.sendMessageEmbeds(embed).queue(msg ->
+                    database.setLeaderboardMessageId(guildId, msg.getId())
+                );
+            }
+        } catch (Exception e) {
+            System.err.println("[✗] Не удалось обновить канал репутации: " + e.getMessage());
         }
     }
 
@@ -154,7 +160,6 @@ public class ReputationManager {
      */
     private MessageEmbed buildLeaderboardEmbed(String guildId) {
         List<Database.ReputationEntry> leaderboard = database.getLeaderboard(guildId, 50);
-        String[] medals = {"🥇", "🥈", "🥉"};
 
         StringBuilder description = new StringBuilder();
         if (leaderboard.isEmpty()) {
@@ -162,14 +167,9 @@ public class ReputationManager {
         } else {
             for (int i = 0; i < leaderboard.size(); i++) {
                 Database.ReputationEntry entry = leaderboard.get(i);
-                String prefix = i < 3 ? medals[i] : "**" + (i + 1) + ".**";
-                description.append(prefix)
-                        .append(" <@").append(entry.userId()).append("> — **")
-                        .append(entry.score()).append("**");
-                if (entry.status() != null) {
-                    description.append(" | ").append(entry.status());
-                }
-                description.append("\n");
+                description.append("**").append(i + 1).append(".** ")
+                        .append("<@").append(entry.userId()).append("> — **")
+                        .append(entry.score()).append("**\n");
             }
         }
 
